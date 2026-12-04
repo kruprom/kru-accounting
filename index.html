@@ -1,34 +1,41 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-<base target="_top">
 <meta charset="UTF-8" />
+<title>MoneyFlow — ครูพร้อมสอน</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-192.png" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="theme-color" content="#87a96b" />
+<meta name="theme-color" content="#7fc4a3" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Cormorant+Garamond:wght@500;600;700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;0,9..144,800&display=swap" rel="stylesheet" />
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root {
-    --sage-50:  #f4f7f0;
-    --sage-100: #e6ecdf;
-    --sage-200: #cfd9bf;
-    --sage-300: #b0c194;
-    --sage-400: #94aa6f;
-    --sage-500: #87a96b;
-    --sage-600: #6d8a55;
-    --sage-700: #566d45;
-    --sage-800: #3f4f32;
-    --gold-300: #e8d4a4;
-    --gold-400: #d4ba7e;
-    --gold-500: #c9a961;
-    --gold-600: #a88947;
-    --cream:    #faf7f0;
-    --ink:      #2d3424;
-    --ink-soft: #5a6354;
-    --danger:   #a85a3a;
+    /* Mint Sage — เขียวอมมิ้นท์ สดชื่น สบายตา */
+    --mint-50:  #f0f8f4;
+    --mint-100: #dbeee3;
+    --mint-200: #b8ddc9;
+    --mint-300: #94ccae;
+    --mint-400: #7fc4a3;    /* main */
+    --mint-500: #5fa88a;    /* mid */
+    --mint-600: #4a8a70;    /* deep */
+    --mint-700: #3b6f59;
+    --mint-800: #2d5444;
+
+    /* Gold — ทองสว่าง */
+    --gold-300: #ead8a8;
+    --gold-400: #dcc488;
+    --gold-500: #d4b878;    /* main */
+    --gold-600: #b89a5a;
+
+    /* Neutral */
+    --cream:    #f9fbf7;
+    --ink:      #223029;
+    --ink-soft: #526258;
+    --danger:   #c4654a;
   }
   * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
   html, body {
@@ -37,33 +44,51 @@
     color: var(--ink);
     overscroll-behavior-y: contain;
     margin: 0;
+    font-weight: 400;
   }
-  .font-display { font-family: 'Cormorant Garamond', 'Prompt', serif; letter-spacing: 0.02em; }
+  /* Serif ใหม่: Fraunces (modern serif, อ่านง่ายกว่า Cormorant) */
+  .font-display {
+    font-family: 'Fraunces', 'Prompt', serif;
+    letter-spacing: -0.01em;
+    font-feature-settings: 'ss01', 'ss02';
+  }
+  /* เลขเงินใช้ Fraunces หนาปานกลาง อ่านง่ายสุด */
+  .font-money {
+    font-family: 'Fraunces', serif;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    font-variation-settings: 'opsz' 48, 'SOFT' 50;
+  }
   .luxe-card {
     background: #ffffff;
     border-radius: 22px;
-    box-shadow: 0 1px 2px rgba(45,52,36,0.04), 0 8px 24px rgba(135,169,107,0.08);
-    border: 1px solid rgba(135,169,107,0.10);
+    box-shadow: 0 1px 2px rgba(34,48,41,0.04), 0 8px 24px rgba(127,196,163,0.10);
+    border: 1px solid rgba(127,196,163,0.15);
   }
   .luxe-gradient {
-    background: linear-gradient(135deg, #87a96b 0%, #6d8a55 50%, #566d45 100%);
+    background: linear-gradient(135deg, #94ccae 0%, #7fc4a3 45%, #5fa88a 100%);
     position: relative;
     overflow: hidden;
   }
   .luxe-gradient::before {
     content: '';
     position: absolute;
-    top: -50%; right: -30%;
-    width: 250px; height: 250px;
-    background: radial-gradient(circle, rgba(201,169,97,0.4) 0%, transparent 60%);
+    top: -40%; right: -25%;
+    width: 280px; height: 280px;
+    background: radial-gradient(circle, rgba(234,216,168,0.35) 0%, transparent 65%);
     pointer-events: none;
   }
   .gold-accent { color: var(--gold-500); }
   .gold-line { height: 1px; background: linear-gradient(90deg, transparent, var(--gold-400), transparent); }
   .fab {
     background: linear-gradient(135deg, var(--gold-500), var(--gold-600));
-    box-shadow: 0 10px 30px rgba(201,169,97,0.4), 0 4px 12px rgba(168,137,71,0.3);
+    box-shadow: 0 10px 30px rgba(212,184,120,0.45), 0 4px 12px rgba(184,154,90,0.35);
     transition: transform 0.2s;
+  }
+
+  /* Text shadow สำหรับตัวบน header เขียว ให้อ่านง่ายขึ้น */
+  .text-shadow-soft {
+    text-shadow: 0 1px 2px rgba(45,80,65,0.15);
   }
   .fab:active { transform: scale(0.92); }
   ::-webkit-scrollbar { width: 0; height: 0; }
@@ -87,8 +112,8 @@
   }
   input:focus, select:focus, textarea:focus {
     outline: none;
-    border-color: var(--sage-500);
-    box-shadow: 0 0 0 3px rgba(135,169,107,0.15);
+    border-color: var(--mint-500);
+    box-shadow: 0 0 0 3px rgba(127,196,163,0.18);
   }
 
   .chip {
@@ -101,9 +126,9 @@
     cursor: pointer;
   }
   .chip.active {
-    background: var(--sage-500);
+    background: var(--mint-500);
     color: white;
-    border-color: var(--sage-500);
+    border-color: var(--mint-500);
   }
 
   .sheet-backdrop {
@@ -123,7 +148,7 @@
     display: inline-block;
     width: 8px; height: 8px;
     margin: 0 3px;
-    background: var(--sage-500);
+    background: var(--mint-500);
     border-radius: 50%;
     animation: pulse-dot 1.4s infinite;
   }
@@ -151,7 +176,7 @@
 <body class="max-w-md mx-auto min-h-screen relative">
 
 <!-- TOAST -->
-<div id="toast" class="fixed top-4 left-1/2 z-[100] px-5 py-3 rounded-2xl text-white text-sm font-medium shadow-2xl" style="background:var(--sage-700)">
+<div id="toast" class="fixed top-4 left-1/2 z-[100] px-5 py-3 rounded-2xl text-white text-sm font-medium shadow-2xl" style="background:var(--mint-700)">
   <span id="toast-text"></span>
 </div>
 
@@ -168,29 +193,29 @@
   <div class="luxe-gradient text-white px-5 pt-10 pb-6 rounded-b-[32px]">
     <div class="flex justify-between items-start mb-1 relative z-10">
       <div>
-        <p class="text-xs opacity-80 tracking-widest uppercase">MoneyFlow • ครูพร้อมสอน</p>
-        <h1 class="font-display text-2xl font-semibold mt-1">สวัสดีครูหยุย <span class="gold-accent">✦</span></h1>
+        <p class="text-[11px] opacity-95 tracking-[0.2em] font-semibold text-shadow-soft">MONEYFLOW · ครูพร้อมสอน</p>
+        <h1 class="text-xl font-semibold mt-1.5 text-shadow-soft" style="font-weight:600">สวัสดี ครูหยุย <span class="gold-accent">✦</span></h1>
       </div>
-      <button onclick="showPage('settings')" class="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center">⚙️</button>
+      <button onclick="showPage('settings')" class="w-10 h-10 rounded-full bg-white/20 border border-white/15 flex items-center justify-center backdrop-blur">⚙️</button>
     </div>
 
     <!-- Person Filter -->
     <div class="mt-4 flex gap-2 relative z-10 overflow-x-auto" id="person-filter"></div>
 
-    <div class="mt-4 relative z-10">
-      <p class="text-xs opacity-80 tracking-wider">ยอดคงเหลือสุทธิ</p>
-      <p class="font-display text-4xl font-semibold mt-1 tabular" id="balance-amount">฿0</p>
-      <div class="gold-line mt-3 w-32"></div>
+    <div class="mt-5 relative z-10">
+      <p class="text-xs font-medium opacity-95 tracking-wider text-shadow-soft" style="letter-spacing:0.08em">ยอดคงเหลือสุทธิ</p>
+      <p class="font-money text-[2.5rem] mt-1 tabular text-shadow-soft text-white" id="balance-amount" style="line-height:1.1;font-weight:700">฿0</p>
+      <div class="gold-line mt-2 w-32"></div>
     </div>
 
-    <div class="grid grid-cols-2 gap-3 mt-4 relative z-10">
-      <div class="bg-white/15 backdrop-blur rounded-2xl p-3">
-        <p class="text-xs opacity-80">รายรับเดือนนี้</p>
-        <p class="text-base font-semibold tabular mt-0.5" id="month-income">฿0</p>
+    <div class="grid grid-cols-2 gap-3 mt-5 relative z-10">
+      <div class="bg-white/20 backdrop-blur rounded-2xl p-3.5 border border-white/15">
+        <p class="text-xs opacity-95 font-medium">รายรับเดือนนี้</p>
+        <p class="font-money text-xl tabular mt-1 text-white" id="month-income" style="font-weight:600">฿0</p>
       </div>
-      <div class="bg-white/15 backdrop-blur rounded-2xl p-3">
-        <p class="text-xs opacity-80">รายจ่ายเดือนนี้</p>
-        <p class="text-base font-semibold tabular mt-0.5" id="month-expense">฿0</p>
+      <div class="bg-white/20 backdrop-blur rounded-2xl p-3.5 border border-white/15">
+        <p class="text-xs opacity-95 font-medium">รายจ่ายเดือนนี้</p>
+        <p class="font-money text-xl tabular mt-1 text-white" id="month-expense" style="font-weight:600">฿0</p>
       </div>
     </div>
   </div>
@@ -198,22 +223,22 @@
   <!-- Year summary -->
   <div class="px-5 mt-5">
     <div class="luxe-card p-5 fade-up">
-      <div class="flex items-center justify-between mb-3">
-        <h3 class="font-semibold">สรุปปี <span id="year-be">2569</span></h3>
-        <button onclick="showPage('tax')" class="text-xs px-3 py-1 rounded-full" style="background:var(--gold-500);color:white">คำนวณภาษี →</button>
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-semibold text-base">สรุปปี <span id="year-be" class="font-money" style="font-weight:600">2569</span></h3>
+        <button onclick="showPage('tax')" class="text-xs px-3 py-1.5 rounded-full font-medium" style="background:var(--gold-500);color:white">คำนวณภาษี →</button>
       </div>
       <div class="grid grid-cols-3 gap-2 text-center">
-        <div class="p-2 rounded-xl" style="background:var(--sage-50)">
-          <p class="text-[10px]" style="color:var(--ink-soft)">รายรับ</p>
-          <p class="text-sm font-semibold tabular mt-1" style="color:var(--sage-700)" id="year-income">฿0</p>
+        <div class="p-3 rounded-xl" style="background:var(--mint-50)">
+          <p class="text-[11px] font-medium" style="color:var(--ink-soft)">รายรับ</p>
+          <p class="font-money text-base tabular mt-1" style="color:var(--mint-700);font-weight:600" id="year-income">฿0</p>
         </div>
-        <div class="p-2 rounded-xl" style="background:#fbf0e6">
-          <p class="text-[10px]" style="color:var(--ink-soft)">รายจ่าย</p>
-          <p class="text-sm font-semibold tabular mt-1" style="color:var(--danger)" id="year-expense">฿0</p>
+        <div class="p-3 rounded-xl" style="background:#fdf0e8">
+          <p class="text-[11px] font-medium" style="color:var(--ink-soft)">รายจ่าย</p>
+          <p class="font-money text-base tabular mt-1" style="color:var(--danger);font-weight:600" id="year-expense">฿0</p>
         </div>
-        <div class="p-2 rounded-xl" style="background:#f0ead6">
-          <p class="text-[10px]" style="color:var(--ink-soft)">สุทธิ</p>
-          <p class="text-sm font-semibold tabular mt-1" style="color:var(--gold-600)" id="year-net">฿0</p>
+        <div class="p-3 rounded-xl" style="background:#f7edd4">
+          <p class="text-[11px] font-medium" style="color:var(--ink-soft)">สุทธิ</p>
+          <p class="font-money text-base tabular mt-1" style="color:var(--gold-600);font-weight:600" id="year-net">฿0</p>
         </div>
       </div>
     </div>
@@ -223,7 +248,7 @@
   <div class="px-5 mt-5">
     <div class="flex justify-between items-center mb-3">
       <h3 class="font-display text-xl font-semibold">รายการล่าสุด</h3>
-      <button onclick="showPage('list')" class="text-sm" style="color:var(--sage-600)">ดูทั้งหมด →</button>
+      <button onclick="showPage('list')" class="text-sm" style="color:var(--mint-600)">ดูทั้งหมด →</button>
     </div>
     <div id="recent-list" class="space-y-2"></div>
   </div>
@@ -238,7 +263,7 @@
 
   <div class="px-5 mb-3">
     <div class="luxe-card p-2 flex gap-1">
-      <button onclick="setListFilter('all')" id="filter-all" class="flex-1 py-2 rounded-xl text-xs font-medium" style="background:var(--sage-500);color:white">ทั้งหมด</button>
+      <button onclick="setListFilter('all')" id="filter-all" class="flex-1 py-2 rounded-xl text-xs font-medium" style="background:var(--mint-500);color:white">ทั้งหมด</button>
       <button onclick="setListFilter('รับ')" id="filter-รับ" class="flex-1 py-2 rounded-xl text-xs font-medium" style="color:var(--ink-soft)">รายรับ</button>
       <button onclick="setListFilter('จ่าย')" id="filter-จ่าย" class="flex-1 py-2 rounded-xl text-xs font-medium" style="color:var(--ink-soft)">รายจ่าย</button>
     </div>
@@ -329,7 +354,7 @@
   <div class="px-5 space-y-3">
     <button onclick="openSettingsManager('catIncome')" class="w-full luxe-card p-4 flex items-center justify-between">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-full flex items-center justify-center text-lg" style="background:var(--sage-100)">📥</div>
+        <div class="w-10 h-10 rounded-full flex items-center justify-center text-lg" style="background:var(--mint-100)">📥</div>
         <div class="text-left">
           <p class="font-medium text-sm">หมวดรายรับ</p>
           <p class="text-xs" style="color:var(--ink-soft)" id="count-catIncome">0 รายการ</p>
@@ -419,7 +444,7 @@
 <!-- BOTTOM NAV -->
 <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 max-w-md w-full bg-white/95 backdrop-blur border-t border-stone-100 safe-bottom z-20">
   <div class="grid grid-cols-5 py-1.5">
-    <button onclick="showPage('home')" id="nav-home" class="flex flex-col items-center gap-0.5 py-1.5" style="color:var(--sage-600)">
+    <button onclick="showPage('home')" id="nav-home" class="flex flex-col items-center gap-0.5 py-1.5" style="color:var(--mint-600)">
       <span class="text-lg">🏠</span>
       <span class="text-[10px] font-medium">หลัก</span>
     </button>
@@ -455,7 +480,7 @@
     </div>
 
     <div class="px-5 py-4 space-y-4">
-      <div class="grid grid-cols-2 gap-2 p-1 rounded-2xl" style="background:var(--sage-50)">
+      <div class="grid grid-cols-2 gap-2 p-1 rounded-2xl" style="background:var(--mint-50)">
         <button onclick="setAddType('จ่าย')" id="type-จ่าย" class="py-3 rounded-xl font-medium text-sm" style="background:var(--danger);color:white">📤 รายจ่าย</button>
         <button onclick="setAddType('รับ')" id="type-รับ" class="py-3 rounded-xl font-medium text-sm" style="color:var(--ink-soft)">📥 รายรับ</button>
       </div>
@@ -463,8 +488,8 @@
       <div>
         <label class="text-xs font-medium tracking-wider uppercase" style="color:var(--ink-soft)">จำนวนเงิน</label>
         <div class="flex items-baseline gap-2 mt-1">
-          <span class="font-display text-3xl gold-accent">฿</span>
-          <input type="number" inputmode="decimal" id="input-amount" placeholder="0" class="flex-1 font-display text-4xl font-semibold bg-transparent border-0 tabular" />
+          <span class="font-money text-3xl gold-accent" style="font-weight:600">฿</span>
+          <input type="number" inputmode="decimal" id="input-amount" placeholder="0" class="flex-1 font-money text-4xl bg-transparent border-0 tabular" style="font-weight:600" />
         </div>
         <div class="gold-line"></div>
       </div>
@@ -507,7 +532,7 @@
         <img id="receipt-preview" class="hidden mt-2 rounded-xl max-h-32 mx-auto" />
       </div>
 
-      <button onclick="submitTransaction()" class="w-full py-4 rounded-2xl text-white font-semibold text-base" style="background:linear-gradient(135deg,var(--sage-500),var(--sage-700))">
+      <button onclick="submitTransaction()" class="w-full py-4 rounded-2xl text-white font-semibold text-base" style="background:linear-gradient(135deg,var(--mint-500),var(--mint-700))">
         บันทึก
       </button>
       <button id="delete-tx-btn" onclick="deleteCurrentTx()" class="hidden w-full py-3 rounded-2xl font-medium text-sm" style="color:var(--danger);background:#fbeae6">
@@ -531,7 +556,7 @@
     <div class="px-5 py-4">
       <div class="flex gap-2 mb-4">
         <input type="text" id="new-setting-value" placeholder="เพิ่มรายการใหม่..." class="flex-1 px-4 py-2 rounded-xl border border-stone-200 text-sm" />
-        <button onclick="addNewSetting()" class="px-4 py-2 rounded-xl text-white text-sm font-medium" style="background:var(--sage-500)">เพิ่ม</button>
+        <button onclick="addNewSetting()" class="px-4 py-2 rounded-xl text-white text-sm font-medium" style="background:var(--mint-500)">เพิ่ม</button>
       </div>
       <div class="space-y-2" id="settings-items"></div>
     </div>
@@ -550,7 +575,7 @@
       </div>
     </div>
     <div class="px-5 py-4">
-      <button onclick="openRecurringEdit()" class="w-full py-3 rounded-xl font-medium text-sm mb-4" style="background:var(--sage-50);color:var(--sage-700)">+ เพิ่มรายการประจำ</button>
+      <button onclick="openRecurringEdit()" class="w-full py-3 rounded-xl font-medium text-sm mb-4" style="background:var(--mint-50);color:var(--mint-700)">+ เพิ่มรายการประจำ</button>
       <div class="space-y-2" id="recurring-list"></div>
     </div>
   </div>
@@ -565,7 +590,7 @@
       <h2 class="font-display text-xl font-semibold" id="rec-edit-title">เพิ่มรายการประจำ</h2>
     </div>
     <div class="px-5 py-4 space-y-3">
-      <div class="grid grid-cols-2 gap-2 p-1 rounded-xl" style="background:var(--sage-50)">
+      <div class="grid grid-cols-2 gap-2 p-1 rounded-xl" style="background:var(--mint-50)">
         <button onclick="setRecType('จ่าย')" id="rec-type-จ่าย" class="py-2 rounded-lg text-sm font-medium" style="background:var(--danger);color:white">รายจ่าย</button>
         <button onclick="setRecType('รับ')" id="rec-type-รับ" class="py-2 rounded-lg text-sm font-medium" style="color:var(--ink-soft)">รายรับ</button>
       </div>
@@ -598,10 +623,10 @@
       <div class="flex items-center justify-between py-1">
         <span class="text-sm">เปิดใช้งาน</span>
         <label class="inline-flex items-center">
-          <input type="checkbox" id="rec-active" checked class="w-5 h-5" style="accent-color:var(--sage-500)" />
+          <input type="checkbox" id="rec-active" checked class="w-5 h-5" style="accent-color:var(--mint-500)" />
         </label>
       </div>
-      <button onclick="submitRecurring()" class="w-full py-3 rounded-2xl text-white font-semibold mt-2" style="background:var(--sage-500)">บันทึก</button>
+      <button onclick="submitRecurring()" class="w-full py-3 rounded-2xl text-white font-semibold mt-2" style="background:var(--mint-500)">บันทึก</button>
       <button id="rec-delete-btn" onclick="deleteCurrentRec()" class="hidden w-full py-3 rounded-2xl font-medium text-sm" style="color:var(--danger);background:#fbeae6">🗑 ลบ</button>
     </div>
   </div>
@@ -640,7 +665,7 @@
         <label class="text-xs" style="color:var(--ink-soft)">อื่นๆ</label>
         <input type="number" id="d-other" class="w-full mt-1 px-4 py-3 rounded-xl border border-stone-200 tabular text-sm" />
       </div>
-      <button onclick="submitDeductions()" class="w-full py-3 rounded-2xl text-white font-semibold mt-2" style="background:var(--sage-500)">บันทึก</button>
+      <button onclick="submitDeductions()" class="w-full py-3 rounded-2xl text-white font-semibold mt-2" style="background:var(--mint-500)">บันทึก</button>
     </div>
   </div>
 </div>
@@ -674,25 +699,51 @@ const state = {
 };
 
 // ════════════════════════════════════════════════════════════════
-//  API HELPER
+//  CONFIG — ⚠️ แก้ URL ของ Apps Script Web App ตรงนี้
 // ════════════════════════════════════════════════════════════════
-function api(action, params) {
+const API_URL = 'YOUR_APPS_SCRIPT_WEBAPP_URL_HERE';
+// ตัวอย่าง: https://script.google.com/macros/s/AKfycbwN0TPXtIQJXStn25Q5Zi.../exec
+
+// ════════════════════════════════════════════════════════════════
+//  API HELPER — ใช้ fetch() เรียก Apps Script Backend
+// ════════════════════════════════════════════════════════════════
+async function api(action, params) {
   params = params || {};
-  return new Promise((resolve, reject) => {
-    google.script.run
-      .withSuccessHandler(res => {
-        if (res && res.ok) resolve(res.data);
-        else reject(new Error((res && res.error) || 'เกิดข้อผิดพลาด'));
-      })
-      .withFailureHandler(err => reject(new Error(err.message || 'เชื่อมต่อไม่ได้')))
-      .apiCall(action, params);
-  });
+
+  if (!API_URL || API_URL.indexOf('YOUR_APPS_SCRIPT') >= 0) {
+    throw new Error('กรุณาตั้งค่า API_URL ใน index.html ก่อน');
+  }
+
+  try {
+    // ใช้ text/plain เพื่อเลี่ยง CORS preflight (Apps Script รองรับ)
+    const response = await fetch(API_URL, {
+      method: 'POST',
+      mode: 'cors',
+      cache: 'no-cache',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: action, args: params }),
+      redirect: 'follow'
+    });
+
+    if (!response.ok) {
+      throw new Error('HTTP ' + response.status + ': ' + response.statusText);
+    }
+
+    const json = await response.json();
+    if (!json.ok) throw new Error(json.error || 'เกิดข้อผิดพลาด');
+    return json.data;
+  } catch (err) {
+    if (err.message === 'Failed to fetch' || err.name === 'TypeError') {
+      throw new Error('เชื่อมต่อ API ไม่ได้ (ตรวจสอบ API_URL)');
+    }
+    throw err;
+  }
 }
 
 function toast(msg, type) {
   const t = document.getElementById('toast');
   document.getElementById('toast-text').textContent = msg;
-  t.style.background = type === 'error' ? 'var(--danger)' : 'var(--sage-700)';
+  t.style.background = type === 'error' ? 'var(--danger)' : 'var(--mint-700)';
   t.classList.add('show');
   setTimeout(() => t.classList.remove('show'), 2500);
 }
@@ -731,9 +782,18 @@ async function bootstrap() {
     const data = await api('init');
     state.settings = data.settings || { catIncome: [], catExpense: [], accounts: [], persons: [] };
     state.transactions = data.recentTransactions || [];
+    state.totalCount = data.totalTransactionCount || state.transactions.length;
     state.recurring = data.recurring || [];
     state.dashboard = data.dashboard || {};
     state.deductions = data.deductions || {};
+
+    console.log('[MoneyFlow] โหลดข้อมูล:', {
+      settings: state.settings,
+      transactionsLoaded: state.transactions.length,
+      totalInSheet: state.totalCount,
+      dashboard: state.dashboard,
+      firstTx: state.transactions[0]
+    });
 
     renderPersonFilter();
     renderDashboard();
@@ -743,7 +803,15 @@ async function bootstrap() {
     updateSettingsCounts();
 
     document.getElementById('year-be').textContent = new Date().getFullYear() + 543;
+
+    // แสดง toast แจ้งจำนวนรายการ
+    if (state.totalCount > 0) {
+      toast('โหลด ' + state.totalCount + ' รายการ ✨');
+    } else {
+      toast('ยังไม่มีข้อมูล — ตรวจสอบ Sheet ID', 'error');
+    }
   } catch (err) {
+    console.error('[MoneyFlow] bootstrap error:', err);
     toast('เชื่อมต่อไม่ได้: ' + err.message, 'error');
   } finally {
     setLoading(false);
@@ -772,7 +840,7 @@ function showPage(page) {
   document.getElementById('page-' + page).classList.remove('hidden');
   ['home','list','stats','tax','settings'].forEach(p => {
     const nav = document.getElementById('nav-' + p);
-    nav.style.color = (p === page) ? 'var(--sage-600)' : 'var(--ink-soft)';
+    nav.style.color = (p === page) ? 'var(--mint-600)' : 'var(--ink-soft)';
   });
   if (page === 'list') renderList();
   if (page === 'stats') renderStats();
@@ -790,7 +858,7 @@ function renderPersonFilter() {
   container.innerHTML = options.map(p => {
     const val = p === 'ทั้งหมด' ? null : p;
     const isActive = (state.activePerson === val);
-    return '<button onclick="setActivePerson(' + (val ? "'" + val + "'" : 'null') + ')" class="chip whitespace-nowrap flex-shrink-0" style="' + (isActive ? 'background:var(--gold-500);color:white;border-color:var(--gold-500)' : 'background:rgba(255,255,255,0.15);color:white;border:0') + '">' + p + '</button>';
+    return '<button onclick="setActivePerson(' + (val ? "'" + val + "'" : 'null') + ')" class="chip whitespace-nowrap flex-shrink-0" style="' + (isActive ? 'background:var(--gold-500);color:white;border-color:var(--gold-500);font-weight:600' : 'background:rgba(255,255,255,0.22);color:white;border:1px solid rgba(255,255,255,0.15);font-weight:500') + '">' + p + '</button>';
   }).join('');
 }
 
@@ -835,8 +903,8 @@ function txItemHtml(t, i) {
   i = i || 0;
   const isIncome = t.type === 'รับ';
   const icon = isIncome ? '📥' : '📤';
-  const color = isIncome ? 'var(--sage-700)' : 'var(--danger)';
-  const bg = isIncome ? 'var(--sage-100)' : '#fbeae6';
+  const color = isIncome ? 'var(--mint-700)' : 'var(--danger)';
+  const bg = isIncome ? 'var(--mint-100)' : '#fbeae6';
   return '<div class="luxe-card p-3 flex items-center gap-3 fade-up" style="animation-delay:' + (i*0.03) + 's" onclick="editTransaction(\'' + t.id + '\')">' +
     '<div class="w-11 h-11 rounded-2xl flex items-center justify-center text-lg flex-shrink-0" style="background:' + bg + '">' + icon + '</div>' +
     '<div class="flex-1 min-w-0">' +
@@ -847,7 +915,7 @@ function txItemHtml(t, i) {
       '</p>' +
     '</div>' +
     '<div class="text-right">' +
-      '<p class="font-semibold tabular text-sm" style="color:' + color + '">' +
+      '<p class="font-money tabular text-base" style="color:' + color + ';font-weight:600">' +
         (isIncome ? '+' : '−') + fmt(t.amount) +
       '</p>' +
       (t.account ? '<p class="text-[10px] truncate" style="color:var(--ink-soft);max-width:80px">' + t.account + '</p>' : '') +
@@ -877,7 +945,7 @@ function setListFilter(f) {
   ['all','รับ','จ่าย'].forEach(k => {
     const btn = document.getElementById('filter-' + k);
     if (k === f) {
-      btn.style.background = 'var(--sage-500)';
+      btn.style.background = 'var(--mint-500)';
       btn.style.color = 'white';
     } else {
       btn.style.background = '';
@@ -921,7 +989,7 @@ function renderList() {
     return '<div class="mb-4">' +
       '<div class="flex justify-between items-center px-2 mb-2">' +
         '<p class="text-xs font-medium tracking-wider uppercase" style="color:var(--ink-soft)">' + thaiDate(g.date) + '</p>' +
-        '<p class="text-xs tabular" style="color:' + (dayTotal >= 0 ? 'var(--sage-600)' : 'var(--danger)') + '">' + (dayTotal >= 0 ? '+' : '') + fmt(dayTotal) + '</p>' +
+        '<p class="text-xs tabular" style="color:' + (dayTotal >= 0 ? 'var(--mint-600)' : 'var(--danger)') + '">' + (dayTotal >= 0 ? '+' : '') + fmt(dayTotal) + '</p>' +
       '</div>' +
       '<div class="space-y-2">' + g.items.map((t,i) => txItemHtml(t, i)).join('') + '</div>' +
     '</div>';
@@ -960,7 +1028,7 @@ function setAddType(t) {
     expBtn.style.background = 'var(--danger)'; expBtn.style.color = 'white';
     incBtn.style.background = ''; incBtn.style.color = 'var(--ink-soft)';
   } else {
-    incBtn.style.background = 'var(--sage-500)'; incBtn.style.color = 'white';
+    incBtn.style.background = 'var(--mint-500)'; incBtn.style.color = 'white';
     expBtn.style.background = ''; expBtn.style.color = 'var(--ink-soft)';
   }
   fillCategoryDropdown('input-category', t);
@@ -1157,9 +1225,9 @@ function renderByPerson() {
     return '<div class="flex items-center justify-between py-2 border-b border-stone-100">' +
       '<span class="font-medium text-sm">' + p + '</span>' +
       '<div class="text-right">' +
-        '<p class="text-xs" style="color:var(--sage-600)">+' + fmtShort(d.income) + '</p>' +
+        '<p class="text-xs" style="color:var(--mint-600)">+' + fmtShort(d.income) + '</p>' +
         '<p class="text-xs" style="color:var(--danger)">−' + fmtShort(d.expense) + '</p>' +
-        '<p class="text-sm font-semibold tabular" style="color:' + (net >= 0 ? 'var(--sage-700)' : 'var(--danger)') + '">' + (net >= 0 ? '+' : '') + fmtShort(net) + '</p>' +
+        '<p class="text-sm font-semibold tabular" style="color:' + (net >= 0 ? 'var(--mint-700)' : 'var(--danger)') + '">' + (net >= 0 ? '+' : '') + fmtShort(net) + '</p>' +
       '</div>' +
     '</div>';
   }).join('');
@@ -1178,7 +1246,7 @@ function renderByAccount() {
     const net = d.income - d.expense;
     return '<div class="flex items-center justify-between py-2 border-b border-stone-100">' +
       '<span class="font-medium text-sm">' + a + '</span>' +
-      '<p class="text-sm font-semibold tabular" style="color:' + (net >= 0 ? 'var(--sage-700)' : 'var(--danger)') + '">' + (net >= 0 ? '+' : '') + fmtShort(net) + '</p>' +
+      '<p class="text-sm font-semibold tabular" style="color:' + (net >= 0 ? 'var(--mint-700)' : 'var(--danger)') + '">' + (net >= 0 ? '+' : '') + fmtShort(net) + '</p>' +
     '</div>';
   }).join('');
 }
@@ -1192,8 +1260,8 @@ function drawWeekChart() {
     data: {
       labels: data.map(d => new Date(d.date).getDate()),
       datasets: [
-        { label: 'รายรับ', data: data.map(d => d.income), borderColor: '#87a96b', backgroundColor: 'rgba(135,169,107,0.15)', tension: 0.4, fill: true, borderWidth: 2.5 },
-        { label: 'รายจ่าย', data: data.map(d => d.expense), borderColor: '#c9a961', backgroundColor: 'rgba(201,169,97,0.15)', tension: 0.4, fill: true, borderWidth: 2.5 }
+        { label: 'รายรับ', data: data.map(d => d.income), borderColor: '#7fc4a3', backgroundColor: 'rgba(127,196,163,0.18)', tension: 0.4, fill: true, borderWidth: 2.5 },
+        { label: 'รายจ่าย', data: data.map(d => d.expense), borderColor: '#d4b878', backgroundColor: 'rgba(212,184,120,0.18)', tension: 0.4, fill: true, borderWidth: 2.5 }
       ]
     },
     options: {
@@ -1245,8 +1313,8 @@ function drawMonthChart() {
     data: {
       labels: data.map(d => d.label),
       datasets: [
-        { label: 'รายรับ', data: data.map(d => d.income), backgroundColor: '#87a96b', borderRadius: 8 },
-        { label: 'รายจ่าย', data: data.map(d => d.expense), backgroundColor: '#c9a961', borderRadius: 8 }
+        { label: 'รายรับ', data: data.map(d => d.income), backgroundColor: '#7fc4a3', borderRadius: 8 },
+        { label: 'รายจ่าย', data: data.map(d => d.expense), backgroundColor: '#d4b878', borderRadius: 8 }
       ]
     },
     options: {
@@ -1293,13 +1361,13 @@ function renderTaxCards() {
     return '<div class="luxe-card p-5">' +
       '<div class="flex justify-between items-center mb-3">' +
         '<h3 class="font-display text-xl font-semibold">' + r.person + '</h3>' +
-        '<button onclick="openDeductEdit(\'' + r.person + '\')" class="text-xs px-3 py-1 rounded-full" style="background:var(--sage-50);color:var(--sage-700)">แก้ลดหย่อน</button>' +
+        '<button onclick="openDeductEdit(\'' + r.person + '\')" class="text-xs px-3 py-1 rounded-full" style="background:var(--mint-50);color:var(--mint-700)">แก้ลดหย่อน</button>' +
       '</div>' +
 
       '<div class="space-y-2">' +
         '<div class="flex justify-between text-sm">' +
           '<span style="color:var(--ink-soft)">รายรับทั้งปี</span>' +
-          '<span class="font-semibold tabular" style="color:var(--sage-700)">' + fmt(r.grossIncome) + '</span>' +
+          '<span class="font-semibold tabular" style="color:var(--mint-700)">' + fmt(r.grossIncome) + '</span>' +
         '</div>' +
         '<div class="flex justify-between text-sm">' +
           '<span style="color:var(--ink-soft)">หัก ค.ใช้จ่าย 60% (เหมา)</span>' +
@@ -1332,7 +1400,7 @@ function renderTaxCards() {
           '<div class="flex justify-between items-center">' +
             '<div>' +
               '<p class="text-xs opacity-90">ภาษีที่ต้องจ่าย</p>' +
-              '<p class="font-display text-2xl font-semibold tabular">' + fmt(r.tax) + '</p>' +
+              '<p class="font-money text-2xl tabular text-white" style="font-weight:700">' + fmt(r.tax) + '</p>' +
             '</div>' +
             '<div class="text-right text-xs opacity-90">' +
               '<p>อัตราเฉลี่ย</p>' +
@@ -1486,14 +1554,14 @@ function renderRecurringList() {
   }
   list.innerHTML = state.recurring.map(r => {
     return '<div onclick="openRecurringEdit(\'' + r.id + '\')" class="luxe-card p-3 flex items-center gap-3 cursor-pointer">' +
-      '<div class="w-10 h-10 rounded-xl flex items-center justify-center text-xl" style="background:var(--sage-100)">🔁</div>' +
+      '<div class="w-10 h-10 rounded-xl flex items-center justify-center text-xl" style="background:var(--mint-100)">🔁</div>' +
       '<div class="flex-1 min-w-0">' +
         '<p class="font-medium text-sm">' + r.name + '</p>' +
         '<p class="text-xs" style="color:var(--ink-soft)">ทุกวันที่ ' + r.dayOfMonth + ' • ' + r.category + '</p>' +
       '</div>' +
       '<div class="text-right">' +
-        '<p class="font-semibold tabular text-sm" style="color:' + (r.type === 'รับ' ? 'var(--sage-700)' : 'var(--danger)') + '">' + fmt(r.amount) + '</p>' +
-        '<p class="text-[10px]" style="color:' + (r.active ? 'var(--sage-600)' : 'var(--ink-soft)') + '">' + (r.active ? '● เปิด' : '○ ปิด') + '</p>' +
+        '<p class="font-semibold tabular text-sm" style="color:' + (r.type === 'รับ' ? 'var(--mint-700)' : 'var(--danger)') + '">' + fmt(r.amount) + '</p>' +
+        '<p class="text-[10px]" style="color:' + (r.active ? 'var(--mint-600)' : 'var(--ink-soft)') + '">' + (r.active ? '● เปิด' : '○ ปิด') + '</p>' +
       '</div>' +
     '</div>';
   }).join('');
@@ -1535,7 +1603,7 @@ function setRecType(t) {
     expBtn.style.background = 'var(--danger)'; expBtn.style.color = 'white';
     incBtn.style.background = ''; incBtn.style.color = 'var(--ink-soft)';
   } else {
-    incBtn.style.background = 'var(--sage-500)'; incBtn.style.color = 'white';
+    incBtn.style.background = 'var(--mint-500)'; incBtn.style.color = 'white';
     expBtn.style.background = ''; expBtn.style.color = 'var(--ink-soft)';
   }
   fillCategoryDropdown('rec-category', t);
@@ -1661,6 +1729,13 @@ async function exportData() {
 // ════════════════════════════════════════════════════════════════
 //  START
 // ════════════════════════════════════════════════════════════════
+// Register Service Worker (สำหรับ PWA offline)
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(err => console.log('SW failed:', err));
+  });
+}
+
 bootstrap();
 </script>
 </body>

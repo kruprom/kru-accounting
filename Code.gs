@@ -1,409 +1,985 @@
-/*************************************************************
- * บัญชีเพจครูพร้อมสอน — ฝั่งเซิร์ฟเวอร์ / API  (Code.gs)  v2.0
- * ฐานข้อมูล: Google Sheets  |  รูปสลิป: Google Drive
- *************************************************************/
+/**
+ * ════════════════════════════════════════════════════════════════
+ *  MoneyFlow v2 — ครูพร้อมสอน Edition
+ *  🌐 GitHub Pages Version (Backend Only)
+ *
+ *  Frontend อยู่ที่ GitHub Pages — ติดต่อผ่าน fetch() API
+ *  Backend นี้รับคำขอด้วย doPost() + รองรับ CORS
+ *
+ *  ใช้โครงสร้าง Sheets เดิม:
+ *    - Settings  (catIncome/catExpense/account/person)
+ *    - Transactions (10 คอลัมน์ตามเดิม)
+ *    - KV (ค่าลดหย่อนภาษี per person)
+ *    - Recurring (สร้างใหม่สำหรับรายการประจำ)
+ * ════════════════════════════════════════════════════════════════
+ */
 
-const SHEET_TX       = 'Transactions';
-const SHEET_SETTINGS = 'Settings';
-const SHEET_KV       = 'KV';
-const IMG_FOLDER     = 'บัญชีเพจครูพร้อมสอน_รูปภาพ';
+// ════════════════════════════════════════════════════════════════
+//  ตั้งค่า Sheet ID
+// ════════════════════════════════════════════════════════════════
+const SHEET_ID = '1-22g3A5IcJJqq_law5XFYJMgZEZ-NI_FGi6gCHv8NvY';
 
-// รหัสลับของ API — กรอกรหัสนี้ในแอปครั้งแรกครั้งเดียว (ไม่ฝังในไฟล์บน GitHub แล้ว)
-// ไฟล์นี้อยู่ใน Apps Script ของหยุยเท่านั้น คนอื่นมองไม่เห็น อย่าแชร์รหัสนี้
-const API_TOKEN = 'KPS-irZhGVEvoXdE1_KGEU1tuF-i';
-
-// หมวดหมู่รายรับ/รายจ่ายตั้งต้น (ใช้ตอนสร้างชีตครั้งแรก และตอนกด "อัปเดตหมวดหมู่รายรับ")
-const INCOME_CATS  = ['ขายแผน', 'ขายเกม', 'ขายระบบงาน', 'อื่นๆ'];
-const EXPENSE_CATS = ['ค่า Ads โฆษณา', 'ค่า Meta Verify', 'ค่าจ้างผู้ช่วย', 'ค่าซอฟต์แวร์/เครื่องมือ',
-                      'อุปกรณ์/เฟอร์นิเจอร์', 'ค่าอินเทอร์เน็ต', 'อื่นๆ'];
-
-// หมวดรายรับเดิม → หมวดใหม่ (ใช้ย้ายข้อมูลเก่า)
-const INCOME_MAP = {
-  'ขายแผนการสอน':      'ขายแผน',
-  'ขายกลุ่ม VIP':       'ขายแผน',
-  'ขายแผน+VIP (รวม)':  'ขายแผน',
-  'ขายระบบโรงเรียน':   'ขายระบบงาน'
+const SHEET_NAMES = {
+  SETTINGS: 'Settings',
+  TRANSACTIONS: 'Transactions',
+  KV: 'KV',
+  RECURRING: 'Recurring'
 };
 
-/* ============================================================
- *  API สำหรับแอป PWA
- * ============================================================ */
-function doGet(e)  { return api_(e); }
-function doPost(e) { return api_(e); }
+const RECEIPT_FOLDER_NAME = 'MoneyFlow_Receipts';
 
-function api_(e) {
-  const out = ContentService.createTextOutput().setMimeType(ContentService.MimeType.JSON);
-  const send = obj => out.setContent(JSON.stringify(obj));
-  try {
-    const p = (e && e.parameter) ? e.parameter : {};
-    let body = {};
-    if (e && e.postData && e.postData.contents) {
-      try { body = JSON.parse(e.postData.contents); } catch (_) {}
-    }
-    const action = body.action || p.action || '';
-    const token  = body.token  || p.token  || '';
+// คอลัมน์ Transactions (เดิม)
+const COL = {
+  ID: 1,          // A
+  DATE: 2,        // B
+  TYPE: 3,        // C (รับ/จ่าย)
+  CATEGORY: 4,    // D
+  AMOUNT: 5,      // E
+  ACCOUNT: 6,     // F
+  PERSON: 7,      // G
+  NOTE: 8,        // H
+  RECEIPT: 9,     // I
+  CREATED: 10     // J
+};
 
-    if (action === 'ping') return send({ ok: true, data: 'pong', version: '2.0' });
-    if (token !== API_TOKEN) return send({ ok: false, error: 'token ไม่ถูกต้อง', code: 'AUTH' });
+function getSS() {
+  return SpreadsheetApp.openById(SHEET_ID);
+}
 
-    setup_();
-    const WRITE = ['add', 'update', 'delete', 'addSetting', 'deleteSetting', 'import', 'kvSet'];
-    const lock = LockService.getScriptLock();
-    if (WRITE.indexOf(action) >= 0) lock.waitLock(20000);
-    try {
-      let data;
-      switch (action) {
-        case 'getAll':          data = { config: getConfig(), tx: getTransactions_() }; break;
-        case 'getConfig':       data = getConfig(); break;
-        case 'getTransactions': data = getTransactions_(); break;
-        case 'getImageData':    data = getImageData(body.fileId || p.fileId); break;
-        case 'add':             data = addTransaction(body.payload || {}); break;
-        case 'update':          data = updateTransaction(body.payload || {}); break;
-        case 'delete':          data = deleteTransaction(body.id || p.id); break;
-        case 'addSetting':      data = addSetting(body.type, body.value); break;
-        case 'deleteSetting':   data = deleteSetting(body.type, body.value); break;
-        case 'import':          data = importRows(body.rows || []); break;
-        case 'kvGet':           data = kvGet(body.key || p.key); break;
-        case 'kvSet':           data = kvSet(body.key, body.value); break;
-        case 'exportUrl':       data = getExportUrl(); break;
-        default: return send({ ok: false, error: 'ไม่รู้จัก action: ' + action });
+// ════════════════════════════════════════════════════════════════
+//  WEB APP — API Endpoint (รับคำขอจาก GitHub Pages)
+// ════════════════════════════════════════════════════════════════
+
+/**
+ * GET Request — ทดสอบว่า API ทำงาน + รับ action ผ่าน query string
+ * ใช้จาก browser: https://script.google.com/.../exec?action=ping
+ */
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  const action = params.action || 'ping';
+
+  if (action === 'ping') {
+    return jsonResponse({
+      ok: true,
+      data: {
+        service: 'MoneyFlow v2 API',
+        status: 'online',
+        time: new Date().toISOString(),
+        message: '✅ API พร้อมใช้งาน'
       }
-      return send({ ok: true, data: data });
-    } finally {
-      try { lock.releaseLock(); } catch (_) {}
+    });
+  }
+
+  // GET-based request (รับ action ผ่าน URL)
+  try {
+    // แปลง params → args
+    let args = {};
+    if (params.args) {
+      try { args = JSON.parse(params.args); } catch (e) { args = {}; }
+    } else {
+      args = Object.assign({}, params);
+      delete args.action;
     }
+    const result = apiCall(action, args);
+    return jsonResponse(result);
   } catch (err) {
-    return send({ ok: false, error: String(err && err.message || err) });
+    return jsonResponse({ ok: false, error: err.message });
   }
 }
 
-/* ============================================================
- *  สร้างชีตอัตโนมัติ
- * ============================================================ */
-function setup_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-
-  let tx = ss.getSheetByName(SHEET_TX);
-  if (!tx) {
-    tx = ss.insertSheet(SHEET_TX);
-    tx.appendRow(['ID', 'วันที่', 'ประเภท', 'หมวดหมู่', 'จำนวนเงิน',
-                  'บัญชี', 'คนทำ', 'หมายเหตุ', 'รูปภาพ(FileId)', 'บันทึกเมื่อ']);
-    tx.setFrozenRows(1);
+/**
+ * POST Request — API calls จาก Frontend (ใช้ text/plain เพื่อเลี่ยง CORS preflight)
+ */
+function doPost(e) {
+  try {
+    let body = {};
+    if (e.postData && e.postData.contents) {
+      body = JSON.parse(e.postData.contents);
+    }
+    const action = body.action;
+    const args = body.args || {};
+    if (!action) {
+      return jsonResponse({ ok: false, error: 'ไม่พบ action' });
+    }
+    const result = apiCall(action, args);
+    return jsonResponse(result);
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err.message, stack: err.stack });
   }
-
-  let st = ss.getSheetByName(SHEET_SETTINGS);
-  if (!st) {
-    st = ss.insertSheet(SHEET_SETTINGS);
-    st.appendRow(['ชนิด', 'รายการ']);
-    const def = []
-      .concat(INCOME_CATS.map(v => ['catIncome', v]))
-      .concat(EXPENSE_CATS.map(v => ['catExpense', v]))
-      .concat([['account', 'ธ.กรุงเทพ'], ['account', 'K-Shop'], ['account', 'SCB'],
-               ['person', 'หยุย'], ['person', 'น้อง']]);
-    st.getRange(2, 1, def.length, 2).setValues(def);
-    st.setFrozenRows(1);
-  }
-
-  let kv = ss.getSheetByName(SHEET_KV);
-  if (!kv) {
-    kv = ss.insertSheet(SHEET_KV);
-    kv.appendRow(['key', 'value']);
-    kv.setFrozenRows(1);
-  }
-  return { ss, tx, st, kv };
 }
 
-/* ============================================================
- *  ข้อมูล
- * ============================================================ */
-function getConfig() {
-  const { st } = setup_();
-  const rows = st.getDataRange().getValues().slice(1);
-  const cfg = { catIncome: [], catExpense: [], account: [], person: [] };
-  rows.forEach(r => {
-    const type = String(r[0]).trim(), val = String(r[1]).trim();
-    if (cfg[type] && val && cfg[type].indexOf(val) < 0) cfg[type].push(val);
+/**
+ * JSON Response Helper — รองรับ CORS (Apps Script Web App เปิด CORS ให้อัตโนมัติเมื่อ deploy เป็น "Anyone")
+ */
+function jsonResponse(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ════════════════════════════════════════════════════════════════
+//  SETUP — ตรวจสอบ/สร้าง sheet ที่ขาด (ไม่ลบข้อมูลเดิม!)
+// ════════════════════════════════════════════════════════════════
+
+function setupDatabase() {
+  const ss = getSS();
+  const existingSheets = ss.getSheets().map(s => s.getName());
+  const msg = [];
+
+  // ตรวจ Settings
+  if (existingSheets.indexOf(SHEET_NAMES.SETTINGS) < 0) {
+    const sh = ss.insertSheet(SHEET_NAMES.SETTINGS);
+    sh.getRange(1, 1, 1, 2).setValues([['ชนิด', 'รายการ']]).setFontWeight('bold').setBackground('#87a96b').setFontColor('#ffffff');
+    // เติมข้อมูลเริ่มต้นถ้าว่าง
+    const defaults = [
+      ['catIncome', 'ขายแผนการสอน'],
+      ['catExpense', 'ค่า Ads โฆษณา'],
+      ['catExpense', 'ค่าซอฟต์แวร์/เครื่องมือ'],
+      ['catExpense', 'ค่าอินเทอร์เน็ต'],
+      ['person', 'YUI']
+    ];
+    sh.getRange(2, 1, defaults.length, 2).setValues(defaults);
+    msg.push('✅ สร้างชีท Settings');
+  } else {
+    msg.push('✓ ชีท Settings มีอยู่แล้ว');
+  }
+
+  // ตรวจ Transactions
+  if (existingSheets.indexOf(SHEET_NAMES.TRANSACTIONS) < 0) {
+    const sh = ss.insertSheet(SHEET_NAMES.TRANSACTIONS);
+    sh.getRange(1, 1, 1, 10).setValues([[
+      'ID', 'วันที่', 'ประเภท', 'หมวดหมู่', 'จำนวนเงิน', 'บัญชี', 'คนทำ', 'หมายเหตุ', 'รูปภาพ(FileId)', 'บันทึกเมื่อ'
+    ]]).setFontWeight('bold').setBackground('#87a96b').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+    msg.push('✅ สร้างชีท Transactions');
+  } else {
+    msg.push('✓ ชีท Transactions มีอยู่แล้ว');
+  }
+
+  // ตรวจ KV
+  if (existingSheets.indexOf(SHEET_NAMES.KV) < 0) {
+    const sh = ss.insertSheet(SHEET_NAMES.KV);
+    sh.getRange(1, 1, 1, 2).setValues([['key', 'value']]).setFontWeight('bold').setBackground('#87a96b').setFontColor('#ffffff');
+    const defaults = [
+      ['deduct:YUI', '{"personal":60000,"social":0,"insure":0,"fund":0,"donate":0,"other":0}'],
+      ['deduct:PinK', '{"personal":60000,"social":0,"insure":0,"fund":0,"donate":0,"other":0}'],
+      ['deduct:PAT', '{"personal":60000,"social":0,"insure":0,"fund":0,"donate":0,"other":0}']
+    ];
+    sh.getRange(2, 1, defaults.length, 2).setValues(defaults);
+    msg.push('✅ สร้างชีท KV + ค่าลดหย่อนเริ่มต้น');
+  } else {
+    msg.push('✓ ชีท KV มีอยู่แล้ว');
+  }
+
+  // สร้าง Recurring ใหม่ (ถ้ายังไม่มี)
+  if (existingSheets.indexOf(SHEET_NAMES.RECURRING) < 0) {
+    const sh = ss.insertSheet(SHEET_NAMES.RECURRING);
+    sh.getRange(1, 1, 1, 10).setValues([[
+      'ID', 'ชื่อ', 'ประเภท', 'หมวดหมู่', 'จำนวนเงิน', 'บัญชี', 'คนทำ', 'วันที่ของเดือน', 'เปิดใช้งาน', 'รันล่าสุด'
+    ]]).setFontWeight('bold').setBackground('#87a96b').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+    msg.push('✅ สร้างชีท Recurring (ใหม่)');
+  } else {
+    msg.push('✓ ชีท Recurring มีอยู่แล้ว');
+  }
+
+  // ตั้ง Trigger
+  const triggers = ScriptApp.getProjectTriggers();
+  let hasTrigger = false;
+  triggers.forEach(t => {
+    if (t.getHandlerFunction() === 'runRecurringNow') hasTrigger = true;
   });
-  return cfg;
+  if (!hasTrigger) {
+    ScriptApp.newTrigger('runRecurringNow').timeBased().everyDays(1).atHour(8).create();
+    msg.push('✅ ตั้ง Trigger รันรายการประจำทุกวัน 8:00');
+  } else {
+    msg.push('✓ Trigger มีอยู่แล้ว');
+  }
+
+  const finalMsg = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n✨ MoneyFlow v2 พร้อมใช้งาน!\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n' + msg.join('\n') + '\n\n👉 ขั้นต่อไป: Deploy เป็น Web App';
+
+  try {
+    SpreadsheetApp.getUi().alert(finalMsg);
+  } catch (e) {
+    Logger.log(finalMsg);
+  }
+  return { message: finalMsg, details: msg };
 }
 
-function getTransactions_() {
-  const { tx } = setup_();
-  const values = tx.getDataRange().getValues().slice(1);
-  const list = values.map(r => ({
-    id: String(r[0] || ''), date: formatDate_(r[1]), type: String(r[2] || ''),
-    category: String(r[3] || ''), amount: Number(r[4]) || 0, account: String(r[5] || ''),
-    person: String(r[6] || ''), note: String(r[7] || ''), fileId: String(r[8] || '')
-  })).filter(o => o.id && o.date);
-  list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  return list;
+// ════════════════════════════════════════════════════════════════
+//  API ROUTER
+// ════════════════════════════════════════════════════════════════
+
+function apiCall(action, params) {
+  params = params || {};
+  try {
+    let result;
+    switch (action) {
+      // Init
+      case 'init':              result = initData(); break;
+
+      // Transactions
+      case 'getTransactions':   result = getTransactions(params); break;
+      case 'addTransaction':    result = addTransaction(params); break;
+      case 'updateTransaction': result = updateTransaction(params); break;
+      case 'deleteTransaction': result = deleteTransaction(params); break;
+
+      // Settings (categories, accounts, persons)
+      case 'getSettings':       result = getSettings(); break;
+      case 'addSetting':        result = addSetting(params); break;
+      case 'updateSetting':     result = updateSetting(params); break;
+      case 'deleteSetting':     result = deleteSetting(params); break;
+
+      // Recurring
+      case 'getRecurring':      result = getRecurring(); break;
+      case 'addRecurring':      result = addRecurring(params); break;
+      case 'updateRecurring':   result = updateRecurring(params); break;
+      case 'deleteRecurring':   result = deleteRecurring(params); break;
+      case 'runRecurring':      result = runRecurringNow(); break;
+
+      // Dashboard & Stats
+      case 'getDashboard':      result = getDashboard(params); break;
+      case 'getStats':          result = getStats(params); break;
+
+      // Tax
+      case 'getTax':            result = getTax(params); break;
+      case 'getDeductions':     result = getDeductions(); break;
+      case 'updateDeductions':  result = updateDeductions(params); break;
+
+      // Import/Export
+      case 'exportAll':         result = exportAll(); break;
+      case 'importTransactions': result = importTransactions(params); break;
+
+      // Receipt
+      case 'uploadReceipt':     result = uploadReceipt(params); break;
+
+      default:
+        throw new Error('ไม่พบ action: ' + action);
+    }
+    return { ok: true, data: result };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
 }
-// เผื่อสคริปต์อื่นเรียกใช้ชื่อเดิม
-function getTransactions() { return JSON.stringify(getTransactions_()); }
+
+// ════════════════════════════════════════════════════════════════
+//  INIT DATA
+// ════════════════════════════════════════════════════════════════
+
+function initData() {
+  const allTxs = getTransactions({});
+  return {
+    settings: getSettings(),
+    recentTransactions: allTxs.slice(0, 200),  // ส่ง 200 รายการล่าสุด
+    totalTransactionCount: allTxs.length,       // รู้ว่ามีทั้งหมดกี่รายการ
+    recurring: getRecurring(),
+    dashboard: getDashboard({}),
+    deductions: getDeductions()
+  };
+}
+
+// ════════════════════════════════════════════════════════════════
+//  SETTINGS (Categories + Accounts + Persons)
+// ════════════════════════════════════════════════════════════════
+
+function getSettings() {
+  const sh = getSS().getSheetByName(SHEET_NAMES.SETTINGS);
+  if (!sh) throw new Error('ไม่พบชีท Settings — กรุณารัน setupDatabase');
+
+  const data = sh.getDataRange().getValues();
+  if (data.length <= 1) return { catIncome: [], catExpense: [], accounts: [], persons: [] };
+
+  const result = { catIncome: [], catExpense: [], accounts: [], persons: [] };
+  for (let i = 1; i < data.length; i++) {
+    const kind = String(data[i][0] || '').trim();
+    const value = String(data[i][1] || '').trim();
+    if (!value) continue;
+
+    if (kind === 'catIncome') result.catIncome.push(value);
+    else if (kind === 'catExpense') result.catExpense.push(value);
+    else if (kind === 'account') result.accounts.push(value);
+    else if (kind === 'person') result.persons.push(value);
+  }
+
+  // dedupe
+  Object.keys(result).forEach(k => {
+    result[k] = Array.from(new Set(result[k]));
+  });
+
+  return result;
+}
+
+function addSetting(p) {
+  const sh = getSS().getSheetByName(SHEET_NAMES.SETTINGS);
+  if (!sh) throw new Error('ไม่พบชีท Settings');
+  if (!p.kind || !p.value) throw new Error('กรุณาระบุ kind และ value');
+  sh.appendRow([p.kind, p.value]);
+  return { message: 'เพิ่มสำเร็จ' };
+}
+
+function updateSetting(p) {
+  const sh = getSS().getSheetByName(SHEET_NAMES.SETTINGS);
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] === p.kind && data[i][1] === p.oldValue) {
+      sh.getRange(i + 1, 2).setValue(p.newValue);
+      return { message: 'แก้ไขสำเร็จ' };
+    }
+  }
+  throw new Error('ไม่พบรายการ');
+}
+
+function deleteSetting(p) {
+  const sh = getSS().getSheetByName(SHEET_NAMES.SETTINGS);
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] === p.kind && data[i][1] === p.value) {
+      sh.deleteRow(i + 1);
+      return { message: 'ลบสำเร็จ' };
+    }
+  }
+  throw new Error('ไม่พบรายการ');
+}
+
+// ════════════════════════════════════════════════════════════════
+//  TRANSACTIONS
+// ════════════════════════════════════════════════════════════════
+
+function getTransactions(params) {
+  params = params || {};
+  const sh = getSS().getSheetByName(SHEET_NAMES.TRANSACTIONS);
+  if (!sh) throw new Error('ไม่พบชีท Transactions');
+
+  const lastRow = sh.getLastRow();
+  const lastCol = Math.max(sh.getLastColumn(), 10);
+  if (lastRow <= 1) return [];
+
+  // อ่าน range ตามจำนวนแถวจริงที่มีข้อมูล
+  const data = sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
+
+  const rows = [];
+  for (let i = 0; i < data.length; i++) {
+    const r = data[i];
+    const id = r[COL.ID - 1];
+    if (!id || String(id).trim() === '') continue;
+
+    const dateVal = r[COL.DATE - 1];
+    const dateStr = dateVal instanceof Date ? formatDate(dateVal) : String(dateVal || '');
+
+    // normalize type — รับ/จ่าย เท่านั้น (รองรับทั้ง value เก่าและใหม่)
+    let typeVal = String(r[COL.TYPE - 1] || '').trim();
+    if (typeVal === 'income' || typeVal.indexOf('รับ') >= 0) typeVal = 'รับ';
+    else if (typeVal === 'expense' || typeVal.indexOf('จ่าย') >= 0) typeVal = 'จ่าย';
+
+    rows.push({
+      id: String(id),
+      date: dateStr,
+      type: typeVal,
+      category: String(r[COL.CATEGORY - 1] || ''),
+      amount: Number(r[COL.AMOUNT - 1]) || 0,
+      account: String(r[COL.ACCOUNT - 1] || ''),
+      person: String(r[COL.PERSON - 1] || ''),
+      note: String(r[COL.NOTE - 1] || ''),
+      receipt: String(r[COL.RECEIPT - 1] || '')
+    });
+  }
+
+  // กรอง
+  let filtered = rows;
+  if (params.startDate) {
+    const s = new Date(params.startDate);
+    filtered = filtered.filter(r => r.date && new Date(r.date) >= s);
+  }
+  if (params.endDate) {
+    const e = new Date(params.endDate);
+    filtered = filtered.filter(r => r.date && new Date(r.date) <= e);
+  }
+  if (params.type) filtered = filtered.filter(r => r.type === params.type);
+  if (params.category) filtered = filtered.filter(r => r.category === params.category);
+  if (params.account) filtered = filtered.filter(r => r.account === params.account);
+  if (params.person) filtered = filtered.filter(r => r.person === params.person);
+
+  // เรียงใหม่ก่อน (รองรับวันที่ว่าง)
+  filtered.sort((a, b) => {
+    const da = a.date ? new Date(a.date).getTime() : 0;
+    const db = b.date ? new Date(b.date).getTime() : 0;
+    return db - da;
+  });
+  return filtered;
+}
+
+/**
+ * Debug function — รันเพื่อตรวจสอบว่าโค้ดอ่านข้อมูลได้กี่รายการ
+ */
+function debugCheckData() {
+  const sh = getSS().getSheetByName(SHEET_NAMES.TRANSACTIONS);
+  if (!sh) {
+    Logger.log('❌ ไม่พบชีท Transactions');
+    return;
+  }
+
+  const lastRow = sh.getLastRow();
+  const lastCol = sh.getLastColumn();
+  Logger.log('📊 Sheet info: lastRow=' + lastRow + ', lastCol=' + lastCol);
+
+  const txs = getTransactions({});
+  Logger.log('✅ อ่านรายการได้: ' + txs.length + ' รายการ');
+
+  if (txs.length > 0) {
+    Logger.log('📝 รายการแรก: ' + JSON.stringify(txs[0]));
+    Logger.log('📝 รายการสุดท้าย: ' + JSON.stringify(txs[txs.length - 1]));
+
+    const types = {};
+    const persons = {};
+    const accounts = {};
+    txs.forEach(t => {
+      types[t.type] = (types[t.type] || 0) + 1;
+      persons[t.person] = (persons[t.person] || 0) + 1;
+      accounts[t.account] = (accounts[t.account] || 0) + 1;
+    });
+    Logger.log('📊 แยกตามประเภท: ' + JSON.stringify(types));
+    Logger.log('👥 แยกตามคน: ' + JSON.stringify(persons));
+    Logger.log('🏦 แยกตามบัญชี: ' + JSON.stringify(accounts));
+
+    const d = getDashboard({});
+    Logger.log('💰 Dashboard: ' + JSON.stringify(d));
+  }
+
+  const msg = '✅ อ่านข้อมูลได้ ' + txs.length + ' รายการ\n\nดู Logger (View → Logs หรือ Ctrl+Enter) เพื่อดูรายละเอียด';
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
+  return { total: txs.length, data: txs.slice(0, 5) };
+}
 
 function addTransaction(p) {
-  const { tx } = setup_();
+  const sh = getSS().getSheetByName(SHEET_NAMES.TRANSACTIONS);
   const id = 'TX' + Date.now() + Math.floor(Math.random() * 1000);
-  const fileId = (p.image && p.image.base64) ? saveImage_(p.image, p) : '';
-  tx.appendRow([id, p.date, p.type, p.category, Number(p.amount) || 0,
-                p.account || '', p.person || '', p.note || '', fileId, new Date()]);
-  return { ok: true, id: id, fileId: fileId };
+  const now = new Date();
+  sh.appendRow([
+    id,
+    p.date || formatDate(now),
+    p.type,
+    p.category,
+    Number(p.amount),
+    p.account || '',
+    p.person || '',
+    p.note || '',
+    p.receipt || '',
+    now
+  ]);
+  return { id: id, message: 'บันทึกสำเร็จ' };
 }
 
 function updateTransaction(p) {
-  const { tx } = setup_();
-  const data = tx.getDataRange().getValues();
+  const sh = getSS().getSheetByName(SHEET_NAMES.TRANSACTIONS);
+  const data = sh.getDataRange().getValues();
   for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(p.id)) {
-      let fileId = data[i][8] || '';
-      if (p.image && p.image.base64) fileId = saveImage_(p.image, p);
-      else if (p.removeImage) fileId = '';
-      tx.getRange(i + 1, 2, 1, 8).setValues([[
-        p.date, p.type, p.category, Number(p.amount) || 0,
-        p.account || '', p.person || '', p.note || '', fileId
-      ]]);
-      return { ok: true, fileId: fileId };
+    if (data[i][0] === p.id) {
+      const row = i + 1;
+      if (p.date !== undefined)     sh.getRange(row, COL.DATE).setValue(p.date);
+      if (p.type !== undefined)     sh.getRange(row, COL.TYPE).setValue(p.type);
+      if (p.category !== undefined) sh.getRange(row, COL.CATEGORY).setValue(p.category);
+      if (p.amount !== undefined)   sh.getRange(row, COL.AMOUNT).setValue(Number(p.amount));
+      if (p.account !== undefined)  sh.getRange(row, COL.ACCOUNT).setValue(p.account);
+      if (p.person !== undefined)   sh.getRange(row, COL.PERSON).setValue(p.person);
+      if (p.note !== undefined)     sh.getRange(row, COL.NOTE).setValue(p.note);
+      if (p.receipt !== undefined)  sh.getRange(row, COL.RECEIPT).setValue(p.receipt);
+      return { message: 'แก้ไขสำเร็จ' };
     }
   }
-  throw new Error('ไม่พบรายการที่จะแก้ไข');
+  throw new Error('ไม่พบรายการ ID: ' + p.id);
 }
 
-function deleteTransaction(id) {
-  const { tx } = setup_();
-  const data = tx.getDataRange().getValues();
+function deleteTransaction(p) {
+  const sh = getSS().getSheetByName(SHEET_NAMES.TRANSACTIONS);
+  const data = sh.getDataRange().getValues();
   for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(id)) { tx.deleteRow(i + 1); return { ok: true }; }
+    if (data[i][0] === p.id) {
+      sh.deleteRow(i + 1);
+      return { message: 'ลบสำเร็จ' };
+    }
   }
-  throw new Error('ไม่พบรายการที่จะลบ');
+  throw new Error('ไม่พบรายการ');
 }
 
-function addSetting(type, value) {
-  const { st } = setup_();
-  const v = String(value || '').trim();
-  if (v && getConfig()[type] && getConfig()[type].indexOf(v) < 0) st.appendRow([type, v]);
-  return getConfig();
-}
-function deleteSetting(type, value) {
-  const { st } = setup_();
-  const data = st.getDataRange().getValues();
-  for (let i = data.length - 1; i >= 1; i--) {
-    if (data[i][0] === type && String(data[i][1]).trim() === String(value).trim()) st.deleteRow(i + 1);
-  }
-  return getConfig();
-}
+// ════════════════════════════════════════════════════════════════
+//  DASHBOARD
+// ════════════════════════════════════════════════════════════════
 
-/* ---------- รูปภาพ (เก็บใน Drive แบบส่วนตัว) ---------- */
-function saveImage_(image, p) {
-  const bytes = Utilities.base64Decode(image.base64);
-  const name  = (p.type || 'img') + '_' + (p.date || '') + '_' + Date.now() + '.' + (image.ext || 'jpg');
-  const blob  = Utilities.newBlob(bytes, image.mimeType || 'image/jpeg', name);
-  return getFolder_().createFile(blob).getId();
-}
-function getImageData(fileId) {
-  if (!fileId) return '';
-  const blob = DriveApp.getFileById(fileId).getBlob();
-  return 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes());
-}
-function getFolder_() {
-  const it = DriveApp.getFoldersByName(IMG_FOLDER);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(IMG_FOLDER);
-}
+function getDashboard(params) {
+  params = params || {};
+  const person = params.person || null;  // null = ทุกคน
+  const account = params.account || null;
 
-/* ---------- เก็บค่า key-value (ค่าลดหย่อนรายคน ฯลฯ) ---------- */
-function kvGet(key) {
-  const { kv } = setup_();
-  const d = kv.getDataRange().getValues();
-  for (let i = 1; i < d.length; i++) if (String(d[i][0]) === String(key)) return String(d[i][1] || '');
-  return '';
-}
-function kvSet(key, value) {
-  const { kv } = setup_();
-  const d = kv.getDataRange().getValues();
-  for (let i = 1; i < d.length; i++) {
-    if (String(d[i][0]) === String(key)) { kv.getRange(i + 1, 2).setValue(value); return true; }
-  }
-  kv.appendRow([key, value]);
-  return true;
-}
+  const txs = getTransactions({ person: person, account: account });
 
-function getExportUrl() {
-  return 'https://docs.google.com/spreadsheets/d/' +
-         SpreadsheetApp.getActiveSpreadsheet().getId() + '/export?format=xlsx';
-}
+  const today = new Date();
+  const thisMonth = today.getMonth();
+  const thisYear = today.getFullYear();
+  const lastMonth = (thisMonth - 1 + 12) % 12;
+  const lastMonthYear = thisMonth === 0 ? thisYear - 1 : thisYear;
+  const todayStr = formatDate(today);
 
-function formatDate_(d) {
-  if (d instanceof Date) return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  return String(d || '').trim();
-}
+  let totalIncome = 0, totalExpense = 0;
+  let monthIncome = 0, monthExpense = 0;
+  let lastMonthIncome = 0, lastMonthExpense = 0;
+  let todayIncome = 0, todayExpense = 0;
+  let yearIncome = 0, yearExpense = 0;
 
-/* ---------- นำเข้าหลายรายการ (ข้าม ID ซ้ำ แล้วเรียงตามวันที่) ---------- */
-function importRows(rows) {
-  const { tx } = setup_();
-  const existing = {};
-  const data = tx.getDataRange().getValues();
-  for (let i = 1; i < data.length; i++) if (data[i][0]) existing[data[i][0]] = true;
-  const out = []; let skipped = 0;
-  (rows || []).forEach((r, i) => {
-    const amt = Number(r.amount) || 0;
-    if (!r.date || !r.type || !amt) return;
-    const id = r.id || ('IMP' + Date.now() + '_' + i);
-    if (existing[id]) { skipped++; return; }
-    existing[id] = true;
-    out.push([id, r.date, r.type, r.category || '', amt, r.account || '',
-              r.person || '', r.note || '', r.fileId || '', new Date()]);
+  // per-person breakdown
+  const byPerson = {};
+  const byAccount = {};
+
+  txs.forEach(t => {
+    const d = new Date(t.date);
+    const amt = Number(t.amount) || 0;
+    const isIncome = t.type === 'รับ';
+
+    if (isIncome) totalIncome += amt;
+    else totalExpense += amt;
+
+    if (d.getFullYear() === thisYear) {
+      if (isIncome) yearIncome += amt;
+      else yearExpense += amt;
+    }
+
+    if (d.getMonth() === thisMonth && d.getFullYear() === thisYear) {
+      if (isIncome) monthIncome += amt;
+      else monthExpense += amt;
+    }
+
+    if (d.getMonth() === lastMonth && d.getFullYear() === lastMonthYear) {
+      if (isIncome) lastMonthIncome += amt;
+      else lastMonthExpense += amt;
+    }
+
+    if (formatDate(d) === todayStr) {
+      if (isIncome) todayIncome += amt;
+      else todayExpense += amt;
+    }
+
+    // by person
+    const pp = t.person || '(ไม่ระบุ)';
+    if (!byPerson[pp]) byPerson[pp] = { income: 0, expense: 0 };
+    if (isIncome) byPerson[pp].income += amt;
+    else byPerson[pp].expense += amt;
+
+    // by account
+    const aa = t.account || '(ไม่ระบุ)';
+    if (!byAccount[aa]) byAccount[aa] = { income: 0, expense: 0 };
+    if (isIncome) byAccount[aa].income += amt;
+    else byAccount[aa].expense += amt;
   });
-  if (out.length) {
-    tx.getRange(tx.getLastRow() + 1, 1, out.length, 10).setValues(out);
-    sortTransactions_();
-  }
-  return 'นำเข้า ' + out.length + ' รายการ' + (skipped ? ' (ข้ามรายการซ้ำ ' + skipped + ')' : '');
+
+  return {
+    balance: totalIncome - totalExpense,
+    totalIncome: totalIncome,
+    totalExpense: totalExpense,
+    yearIncome: yearIncome,
+    yearExpense: yearExpense,
+    yearNet: yearIncome - yearExpense,
+    monthIncome: monthIncome,
+    monthExpense: monthExpense,
+    monthNet: monthIncome - monthExpense,
+    lastMonthIncome: lastMonthIncome,
+    lastMonthExpense: lastMonthExpense,
+    todayIncome: todayIncome,
+    todayExpense: todayExpense,
+    transactionCount: txs.length,
+    byPerson: byPerson,
+    byAccount: byAccount
+  };
 }
 
-function sortTransactions_() {
-  const { tx } = setup_();
-  if (tx.getLastRow() < 3) return;
-  const rng = tx.getRange(2, 1, tx.getLastRow() - 1, 10);
-  const all = rng.getValues();
-  all.forEach(r => { if (r[1] instanceof Date) r[1] = formatDate_(r[1]); });
-  all.sort((a, b) => String(a[1]) < String(b[1]) ? -1 : String(a[1]) > String(b[1]) ? 1 : 0);
-  rng.setValues(all);
-}
+// ════════════════════════════════════════════════════════════════
+//  STATS (Charts)
+// ════════════════════════════════════════════════════════════════
 
-/* ============================================================
- *  ย้ายหมวดรายรับเดิม → หมวดใหม่ (กดครั้งเดียวจากเมนู)
- * ============================================================ */
-function migrateIncomeCategories() {
-  const ui = SpreadsheetApp.getUi();
-  const ans = ui.alert('อัปเดตหมวดหมู่รายรับ',
-    'จะเปลี่ยนหมวดรายรับเป็น: ' + INCOME_CATS.join(', ') + '\n\n' +
-    '• ขายแผนการสอน / ขายกลุ่ม VIP / ขายแผน+VIP (รวม) → ขายแผน\n' +
-    '• ขายระบบโรงเรียน → ขายระบบงาน\n\n' +
-    'รายการที่ย้ายจากหมวด VIP จะมีหมายเหตุ "(เดิม: ...)" ต่อท้ายไว้ให้ตรวจย้อนหลังได้\nดำเนินการต่อไหม?',
-    ui.ButtonSet.YES_NO);
-  if (ans !== ui.Button.YES) return;
+function getStats(params) {
+  params = params || {};
+  const person = params.person || null;
+  const txs = getTransactions({ person: person });
 
-  const { tx, st } = setup_();
-  // 1) ย้ายหมวดในรายการเดิม
-  let moved = 0;
-  if (tx.getLastRow() >= 2) {
-    const rng = tx.getRange(2, 1, tx.getLastRow() - 1, 10);
-    const v = rng.getValues();
-    v.forEach(r => {
-      const cat = String(r[3]).trim();
-      if (r[2] === 'รับ' && INCOME_MAP[cat]) {
-        if (cat.indexOf('VIP') >= 0) r[7] = (String(r[7] || '') + ' (เดิม: ' + cat + ')').trim();
-        r[3] = INCOME_MAP[cat];
-        moved++;
+  const today = new Date();
+  const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  const monthTxs = txs.filter(t => new Date(t.date) >= startOfMonth);
+
+  // สี default ตามหมวดหมู่
+  const palette = ['#87a96b', '#c9a961', '#a85a3a', '#85a5b8', '#c08497', '#9b7e5e', '#7ba88f', '#b8a3d4', '#5e8b9b', '#d4ba7e', '#a09b8c', '#e8a87c'];
+
+  // สัดส่วนหมวดหมู่รายจ่าย (เดือนนี้)
+  const expenseByCategory = {};
+  const incomeByCategory = {};
+  monthTxs.forEach(t => {
+    const isIncome = t.type === 'รับ';
+    const target = isIncome ? incomeByCategory : expenseByCategory;
+    const cat = t.category || '(ไม่ระบุ)';
+    if (!target[cat]) target[cat] = { name: cat, amount: 0, count: 0 };
+    target[cat].amount += Number(t.amount);
+    target[cat].count += 1;
+  });
+
+  const expenseArr = Object.values(expenseByCategory).sort((a, b) => b.amount - a.amount);
+  const incomeArr = Object.values(incomeByCategory).sort((a, b) => b.amount - a.amount);
+  expenseArr.forEach((c, i) => c.color = palette[i % palette.length]);
+  incomeArr.forEach((c, i) => c.color = palette[i % palette.length]);
+
+  // แนวโน้ม 7 วัน
+  const weeklyTrend = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const dStr = formatDate(d);
+    let inc = 0, exp = 0;
+    txs.forEach(t => {
+      if (formatDate(new Date(t.date)) === dStr) {
+        if (t.type === 'รับ') inc += Number(t.amount);
+        else exp += Number(t.amount);
       }
     });
-    rng.setValues(v);
+    weeklyTrend.push({ date: dStr, income: inc, expense: exp });
   }
-  // 2) แทนที่รายการหมวดรายรับในชีต Settings
-  const data = st.getDataRange().getValues();
-  for (let i = data.length - 1; i >= 1; i--) if (data[i][0] === 'catIncome') st.deleteRow(i + 1);
-  INCOME_CATS.forEach(c => st.appendRow(['catIncome', c]));
 
-  ui.alert('เรียบร้อย ✓', 'ย้ายหมวดรายการเดิม ' + moved + ' รายการ\nหมวดรายรับตอนนี้: ' +
-           INCOME_CATS.join(', ') + '\n\nเปิดแอปแล้วกด 🔄 เพื่อโหลดข้อมูลใหม่', ui.ButtonSet.OK);
-}
-
-/* ============================================================
- *  เมนู "ครูพร้อมสอน" บน Google Sheet
- * ============================================================ */
-function onOpen() {
-  SpreadsheetApp.getUi()
-    .createMenu('🎓 ครูพร้อมสอน')
-    .addItem('📊 สรุปด่วนปีนี้', 'quickSummary')
-    .addSeparator()
-    .addItem('📥 นำเข้าบัญชี (จาก Excel)', 'importMenu')
-    .addItem('📤 ส่งออกเป็น Excel', 'exportExcel')
-    .addSeparator()
-    .addItem('🏷️ อัปเดตหมวดหมู่รายรับ', 'migrateIncomeCategories')
-    .addItem('ℹ️ วิธีใช้งาน', 'showHelp')
-    .addToUi();
-}
-
-function quickSummary() {
-  const list = getTransactions_();
-  const y = String(new Date().getFullYear());
-  let inc = 0, exp = 0;
-  list.forEach(t => {
-    if (t.date.slice(0, 4) !== y) return;
-    if (t.type === 'รับ') inc += t.amount;
-    if (t.type === 'จ่าย') exp += t.amount;
-  });
-  const f = n => n.toLocaleString('th-TH', { maximumFractionDigits: 2 });
-  SpreadsheetApp.getUi().alert('สรุปปี ' + (+y + 543) + '\n\nรายรับ: ' + f(inc) + ' บาท\nรายจ่าย: ' +
-                               f(exp) + ' บาท\nกำไร: ' + f(inc - exp) + ' บาท');
-}
-
-function showHelp() {
-  SpreadsheetApp.getUi().alert(
-    'ครูพร้อมสอน — บัญชีเพจ v2.0\n\n' +
-    '• ใช้งานผ่านแอปบนมือถือ (ติดตั้งจากลิงก์ GitHub Pages)\n' +
-    '• ข้อมูลทั้งหมดเก็บในแท็บ Transactions\n' +
-    '• หมวดหมู่/บัญชี/คน แก้ได้ในแอป (⚙️) หรือแท็บ Settings\n' +
-    '• นำเข้าข้อมูลเก่า: เมนู "นำเข้าบัญชี" แล้วเลือกไฟล์ Excel');
-}
-
-function importMenu() {
-  const html = HtmlService.createHtmlOutput(`
-<div style="font-family:sans-serif;padding:18px;font-size:14px;line-height:1.6">
-  <b style="font-size:15px">เลือกไฟล์ Excel เพื่อนำเข้าอัตโนมัติ</b>
-  <p style="color:#666;margin:8px 0">รองรับไฟล์รูปแบบของแอป (คอลัมน์ A–J เช่นไฟล์ที่ส่งออกจากแอป)</p>
-  <div style="text-align:center;margin:18px 0">
-    <input type="file" id="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handle()">
-    <button onclick="document.getElementById('file').click()"
-      style="background:#FFDD3C;border:3px solid #1E1B16;border-radius:12px;padding:12px 20px;font-weight:700;cursor:pointer;box-shadow:3px 3px 0 #1E1B16">📁 เลือกไฟล์ Excel</button>
-    <div id="fname" style="margin-top:10px;color:#333"></div>
-    <div id="msg" style="margin-top:12px;font-weight:700"></div>
-  </div>
-</div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script>
-function pad(n){return String(n).padStart(2,'0');}
-function d2s(v){
-  if(v instanceof Date) return v.getFullYear()+'-'+pad(v.getMonth()+1)+'-'+pad(v.getDate());
-  v=String(v).trim(); return /^\\d{4}-\\d{2}-\\d{2}/.test(v)?v.slice(0,10):v;
-}
-function handle(){
-  var f=document.getElementById('file').files[0]; if(!f) return;
-  document.getElementById('fname').innerText='ไฟล์: '+f.name;
-  var msg=document.getElementById('msg'); msg.style.color='#0a7'; msg.innerText='กำลังอ่านไฟล์...';
-  var rd=new FileReader();
-  rd.onload=function(e){
-    try{
-      var wb=XLSX.read(new Uint8Array(e.target.result),{type:'array',cellDates:true});
-      var aoa=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
-      var rows=[], start=(aoa.length&&String(aoa[0][1]).indexOf('วันที่')>=0)?1:0;
-      for(var i=start;i<aoa.length;i++){
-        var r=aoa[i]; if(!r) continue;
-        var amt=parseFloat(String(r[4]).replace(/,/g,''))||0;
-        if(!r[1]||!r[2]||!amt) continue;
-        rows.push({id:String(r[0]||''),date:d2s(r[1]),type:String(r[2]).trim(),category:String(r[3]||''),
-          amount:amt,account:String(r[5]||''),person:String(r[6]||''),note:String(r[7]||''),fileId:String(r[8]||'')});
+  // แนวโน้ม 6 เดือน
+  const monthlyTrend = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+    const m = d.getMonth(), y = d.getFullYear();
+    let inc = 0, exp = 0;
+    txs.forEach(t => {
+      const td = new Date(t.date);
+      if (td.getMonth() === m && td.getFullYear() === y) {
+        if (t.type === 'รับ') inc += Number(t.amount);
+        else exp += Number(t.amount);
       }
-      if(!rows.length){ msg.style.color='#d6256b'; msg.innerText='ไม่พบข้อมูลที่นำเข้าได้'; return; }
-      msg.innerText='กำลังนำเข้า '+rows.length+' รายการ...';
-      google.script.run
-        .withSuccessHandler(function(res){ msg.style.color='#0a7'; msg.innerText='✓ '+res; })
-        .withFailureHandler(function(err){ msg.style.color='#d6256b'; msg.innerText='ผิดพลาด: '+err.message; })
-        .importRows(rows);
-    }catch(err){ msg.style.color='#d6256b'; msg.innerText='อ่านไฟล์ไม่ได้: '+err.message; }
+    });
+    monthlyTrend.push({
+      label: (d.getMonth() + 1) + '/' + (d.getFullYear() + 543).toString().slice(-2),
+      income: inc,
+      expense: exp
+    });
+  }
+
+  return {
+    expenseByCategory: expenseArr,
+    incomeByCategory: incomeArr,
+    weeklyTrend: weeklyTrend,
+    monthlyTrend: monthlyTrend
   };
-  rd.readAsArrayBuffer(f);
-}
-</script>`).setWidth(440).setHeight(320);
-  SpreadsheetApp.getUi().showModalDialog(html, '📥 นำเข้าบัญชี');
 }
 
-function exportExcel() {
-  const html = HtmlService.createHtmlOutput(
-    '<div style="font-family:sans-serif;text-align:center;padding:18px">' +
-    '<p style="font-size:14px">ดาวน์โหลดข้อมูลทั้งหมดเป็นไฟล์ Excel</p>' +
-    '<a href="' + getExportUrl() + '" target="_blank" style="display:inline-block;background:#62C7FF;color:#1E1B16;' +
-    'text-decoration:none;font-weight:700;padding:12px 22px;border:3px solid #1E1B16;border-radius:14px;' +
-    'box-shadow:4px 4px 0 #1E1B16">📤 ดาวน์โหลด .xlsx</a></div>'
-  ).setWidth(340).setHeight(160);
-  SpreadsheetApp.getUi().showModalDialog(html, '📤 ส่งออก Excel');
+// ════════════════════════════════════════════════════════════════
+//  TAX CALCULATION (40(8) — ขายแผนการสอน หักเหมา 60%)
+// ════════════════════════════════════════════════════════════════
+
+/**
+ * คำนวณภาษีตามอัตราขั้นบันไดบุคคลธรรมดา 2568
+ *   0 - 150,000   : ยกเว้น
+ *   150,001 - 300,000 : 5%
+ *   300,001 - 500,000 : 10%
+ *   500,001 - 750,000 : 15%
+ *   750,001 - 1,000,000 : 20%
+ *   1,000,001 - 2,000,000 : 25%
+ *   2,000,001 - 5,000,000 : 30%
+ *   5,000,001+ : 35%
+ */
+function calculateTax(netIncome) {
+  if (netIncome <= 150000) return 0;
+  let tax = 0;
+  const brackets = [
+    { limit: 150000,  rate: 0 },
+    { limit: 300000,  rate: 0.05 },
+    { limit: 500000,  rate: 0.10 },
+    { limit: 750000,  rate: 0.15 },
+    { limit: 1000000, rate: 0.20 },
+    { limit: 2000000, rate: 0.25 },
+    { limit: 5000000, rate: 0.30 },
+    { limit: Infinity, rate: 0.35 }
+  ];
+
+  let prevLimit = 0;
+  for (let i = 0; i < brackets.length; i++) {
+    const b = brackets[i];
+    if (netIncome <= b.limit) {
+      tax += (netIncome - prevLimit) * b.rate;
+      return tax;
+    } else {
+      tax += (b.limit - prevLimit) * b.rate;
+      prevLimit = b.limit;
+    }
+  }
+  return tax;
+}
+
+function getTax(params) {
+  params = params || {};
+  const year = params.year || new Date().getFullYear();
+  const persons = params.persons || getSettings().persons;
+
+  const allTxs = getTransactions({});
+  const deductions = getDeductions();
+
+  const results = persons.map(person => {
+    const personTxs = allTxs.filter(t => t.person === person);
+    const yearTxs = personTxs.filter(t => {
+      const d = new Date(t.date);
+      return d.getFullYear() === year;
+    });
+
+    let grossIncome = 0;
+    let totalExpense = 0;
+    yearTxs.forEach(t => {
+      if (t.type === 'รับ') grossIncome += Number(t.amount);
+      else totalExpense += Number(t.amount);
+    });
+
+    // หักค่าใช้จ่ายเหมา 60% (40(8))
+    const expenseDeduction = Math.round(grossIncome * 0.60);
+    const incomeAfterExpense = grossIncome - expenseDeduction;
+
+    // หักลดหย่อน
+    const d = deductions[person] || { personal: 60000, social: 0, insure: 0, fund: 0, donate: 0, other: 0 };
+    const totalDeductions = (d.personal || 0) + (d.social || 0) + (d.insure || 0) + (d.fund || 0) + (d.donate || 0) + (d.other || 0);
+
+    const netIncome = Math.max(0, incomeAfterExpense - totalDeductions);
+    const tax = calculateTax(netIncome);
+
+    return {
+      person: person,
+      year: year,
+      yearBE: year + 543,
+      grossIncome: grossIncome,
+      actualExpense: totalExpense,
+      expenseDeduction: expenseDeduction,       // หักเหมา 60%
+      incomeAfterExpense: incomeAfterExpense,
+      deductions: d,
+      totalDeductions: totalDeductions,
+      netIncome: netIncome,
+      tax: Math.round(tax),
+      effectiveRate: netIncome > 0 ? (tax / grossIncome * 100) : 0
+    };
+  });
+
+  return results;
+}
+
+function getDeductions() {
+  const sh = getSS().getSheetByName(SHEET_NAMES.KV);
+  if (!sh) return {};
+  const data = sh.getDataRange().getValues();
+  const result = {};
+  for (let i = 1; i < data.length; i++) {
+    const key = String(data[i][0] || '');
+    const value = String(data[i][1] || '');
+    if (key.indexOf('deduct:') === 0) {
+      const person = key.substring(7);
+      try {
+        result[person] = JSON.parse(value);
+      } catch (e) {
+        result[person] = { personal: 60000, social: 0, insure: 0, fund: 0, donate: 0, other: 0 };
+      }
+    }
+  }
+  return result;
+}
+
+function updateDeductions(p) {
+  const sh = getSS().getSheetByName(SHEET_NAMES.KV);
+  if (!sh) throw new Error('ไม่พบชีท KV');
+  const key = 'deduct:' + p.person;
+  const value = JSON.stringify(p.deductions);
+
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] === key) {
+      sh.getRange(i + 1, 2).setValue(value);
+      return { message: 'อัปเดตสำเร็จ' };
+    }
+  }
+  // ยังไม่มี — เพิ่มใหม่
+  sh.appendRow([key, value]);
+  return { message: 'เพิ่มสำเร็จ' };
+}
+
+// ════════════════════════════════════════════════════════════════
+//  RECURRING
+// ════════════════════════════════════════════════════════════════
+
+function getRecurring() {
+  const sh = getSS().getSheetByName(SHEET_NAMES.RECURRING);
+  if (!sh) return [];
+  const data = sh.getDataRange().getValues();
+  if (data.length <= 1) return [];
+  const rows = [];
+  for (let i = 1; i < data.length; i++) {
+    const r = data[i];
+    if (!r[0]) continue;
+    rows.push({
+      id: r[0],
+      name: r[1],
+      type: r[2],
+      category: r[3],
+      amount: Number(r[4]) || 0,
+      account: r[5] || '',
+      person: r[6] || '',
+      dayOfMonth: Number(r[7]) || 1,
+      active: r[8] === true || r[8] === 'TRUE' || r[8] === 'true',
+      lastRun: r[9] || ''
+    });
+  }
+  return rows;
+}
+
+function addRecurring(p) {
+  const sh = getSS().getSheetByName(SHEET_NAMES.RECURRING);
+  const id = 'REC' + Date.now();
+  sh.appendRow([
+    id, p.name, p.type, p.category,
+    Number(p.amount), p.account || '', p.person || '',
+    Number(p.dayOfMonth) || 1, p.active !== false, ''
+  ]);
+  return { id: id, message: 'เพิ่มสำเร็จ' };
+}
+
+function updateRecurring(p) {
+  const sh = getSS().getSheetByName(SHEET_NAMES.RECURRING);
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] === p.id) {
+      const row = i + 1;
+      if (p.name !== undefined)       sh.getRange(row, 2).setValue(p.name);
+      if (p.type !== undefined)       sh.getRange(row, 3).setValue(p.type);
+      if (p.category !== undefined)   sh.getRange(row, 4).setValue(p.category);
+      if (p.amount !== undefined)     sh.getRange(row, 5).setValue(Number(p.amount));
+      if (p.account !== undefined)    sh.getRange(row, 6).setValue(p.account);
+      if (p.person !== undefined)     sh.getRange(row, 7).setValue(p.person);
+      if (p.dayOfMonth !== undefined) sh.getRange(row, 8).setValue(Number(p.dayOfMonth));
+      if (p.active !== undefined)     sh.getRange(row, 9).setValue(p.active);
+      return { message: 'แก้ไขสำเร็จ' };
+    }
+  }
+  throw new Error('ไม่พบรายการประจำ');
+}
+
+function deleteRecurring(p) {
+  const sh = getSS().getSheetByName(SHEET_NAMES.RECURRING);
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] === p.id) {
+      sh.deleteRow(i + 1);
+      return { message: 'ลบสำเร็จ' };
+    }
+  }
+  throw new Error('ไม่พบรายการ');
+}
+
+function runRecurringNow() {
+  const sh = getSS().getSheetByName(SHEET_NAMES.RECURRING);
+  if (!sh) return { created: 0 };
+  const data = sh.getDataRange().getValues();
+  if (data.length <= 1) return { created: 0 };
+
+  const today = new Date();
+  const currentDay = today.getDate();
+  const currentMonth = today.getMonth();
+  const currentYear = today.getFullYear();
+
+  let created = 0;
+  for (let i = 1; i < data.length; i++) {
+    const r = data[i];
+    const [id, name, type, category, amount, account, person, dayOfMonth, active, lastRun] = r;
+    const isActive = active === true || active === 'TRUE' || active === 'true';
+    if (!isActive) continue;
+    if (currentDay < Number(dayOfMonth)) continue;
+
+    if (lastRun) {
+      const last = new Date(lastRun);
+      if (last.getMonth() === currentMonth && last.getFullYear() === currentYear) continue;
+    }
+
+    addTransaction({
+      date: formatDate(today),
+      type: type,
+      category: category,
+      amount: amount,
+      account: account,
+      person: person,
+      note: '[รายการประจำ] ' + name
+    });
+
+    sh.getRange(i + 1, 10).setValue(today);
+    created++;
+  }
+
+  return { created: created, message: 'สร้าง ' + created + ' รายการ' };
+}
+
+// ════════════════════════════════════════════════════════════════
+//  RECEIPT UPLOAD
+// ════════════════════════════════════════════════════════════════
+
+function uploadReceipt(p) {
+  if (!p.base64) throw new Error('ไม่มีไฟล์');
+
+  let folder;
+  const folders = DriveApp.getFoldersByName(RECEIPT_FOLDER_NAME);
+  if (folders.hasNext()) folder = folders.next();
+  else folder = DriveApp.createFolder(RECEIPT_FOLDER_NAME);
+
+  const bytes = Utilities.base64Decode(p.base64);
+  const blob = Utilities.newBlob(bytes, p.mimeType || 'image/jpeg', p.filename || ('receipt_' + Date.now() + '.jpg'));
+  const file = folder.createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+  return {
+    fileId: file.getId(),
+    url: 'https://drive.google.com/uc?export=view&id=' + file.getId()
+  };
+}
+
+// ════════════════════════════════════════════════════════════════
+//  IMPORT / EXPORT
+// ════════════════════════════════════════════════════════════════
+
+function exportAll() {
+  return {
+    transactions: getTransactions({}),
+    settings: getSettings(),
+    recurring: getRecurring(),
+    deductions: getDeductions(),
+    exportedAt: new Date()
+  };
+}
+
+function importTransactions(p) {
+  if (!p.rows || !Array.isArray(p.rows)) throw new Error('ไม่มีข้อมูล');
+  const sh = getSS().getSheetByName(SHEET_NAMES.TRANSACTIONS);
+  const now = new Date();
+  const newRows = p.rows.map((r, i) => [
+    'IMP' + Date.now() + i,
+    r.date,
+    r.type,
+    r.category,
+    Number(r.amount),
+    r.account || '',
+    r.person || '',
+    r.note || '',
+    '',
+    now
+  ]);
+  if (newRows.length > 0) {
+    sh.getRange(sh.getLastRow() + 1, 1, newRows.length, 10).setValues(newRows);
+  }
+  return { imported: newRows.length };
+}
+
+// ════════════════════════════════════════════════════════════════
+//  UTILITIES
+// ════════════════════════════════════════════════════════════════
+
+function formatDate(d) {
+  if (!(d instanceof Date)) d = new Date(d);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return y + '-' + m + '-' + day;
 }
