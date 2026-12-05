@@ -1,6 +1,6 @@
 // MoneyFlow — Service Worker
 // รุ่น cache ให้บัมพ์ทุกครั้งที่เปลี่ยน UI สำคัญ
-const CACHE_VERSION = 'moneyflow-v2.1';
+const CACHE_VERSION = 'moneyflow-v2.2';
 const CACHE_ASSETS = [
   './',
   './index.html',
